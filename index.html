@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Life HQ</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #0d0d0f;
+    --surface: #131316;
+    --surface2: #1a1a1f;
+    --border: #242428;
+    --brand-accent: #f0c060;
+    --ds-accent: #60b8f0;
+    --bible-accent: #f4a261;
+    --fitness-accent: #4ade80;
+    --life-accent: #a78bfa;
+    --text: #e8e8ec;
+    --text-muted: #6b6b78;
+    --text-dim: #3a3a42;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.4;
+  }
+
+  .app { position: relative; z-index: 1; max-width: 1500px; margin: 0 auto; padding: 32px 24px; }
+
+  /* Sync indicator */
+  .sync-bar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: transparent;
+    z-index: 200;
+    transition: background 0.3s;
+  }
+  .sync-bar.syncing { background: linear-gradient(90deg, var(--ds-accent), var(--fitness-accent), var(--ds-accent)); background-size: 200%; animation: shimmer 1s infinite; }
+  .sync-bar.error   { background: #f87171; }
+
+  @keyframes shimmer { from { background-position: 0% } to { background-position: 200% } }
+
+  .sync-status {
+    position: fixed;
+    top: 12px; right: 16px;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 20px;
+    transition: all 0.3s;
+  }
+
+  .sync-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 0.3s;
+  }
+
+  .sync-status.live .sync-dot   { background: var(--fitness-accent); box-shadow: 0 0 6px var(--fitness-accent); }
+  .sync-status.syncing .sync-dot { background: var(--ds-accent); animation: pulse 0.8s infinite; }
+  .sync-status.error .sync-dot   { background: #f87171; }
+
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.3 } }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 36px;
+    padding-bottom: 28px;
+    padding-top: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .header-eyebrow {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+  }
+
+  .header-title {
+    font-family: 'Instrument Serif', serif;
+    font-size: 42px;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+
+  .header-title span { font-style: italic; color: var(--brand-accent); }
+
+  .header-date {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: right;
+  }
+
+  #live-date { color: var(--text); display: block; font-size: 13px; margin-top: 4px; }
+
+  /* Pillars */
+  .pillars {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .pillar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    cursor: pointer;
+    transition: border-color 0.2s, transform 0.15s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .pillar::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .pillar.brand::before   { background: var(--brand-accent); }
+  .pillar.ds::before      { background: var(--ds-accent); }
+  .pillar.bible::before   { background: var(--bible-accent); }
+  .pillar.fitness::before { background: var(--fitness-accent); }
+  .pillar.life::before    { background: var(--life-accent); }
+
+  .pillar:hover { transform: translateY(-2px); }
+  .pillar.brand:hover   { border-color: rgba(240,192,96,0.3); }
+  .pillar.ds:hover      { border-color: rgba(96,184,240,0.3); }
+  .pillar.bible:hover   { border-color: rgba(244,162,97,0.3); }
+  .pillar.fitness:hover { border-color: rgba(74,222,128,0.3); }
+  .pillar.life:hover    { border-color: rgba(167,139,250,0.3); }
+
+  .pillar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .pillar-icon { font-size: 20px; }
+
+  .pillar-tag {
+    font-family: 'DM Mono', monospace;
+    font-size: 8px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 20px;
+  }
+
+  .brand .pillar-tag   { background: rgba(240,192,96,0.12);  color: var(--brand-accent); }
+  .ds .pillar-tag      { background: rgba(96,184,240,0.12);  color: var(--ds-accent); }
+  .bible .pillar-tag   { background: rgba(244,162,97,0.12);  color: var(--bible-accent); }
+  .fitness .pillar-tag { background: rgba(74,222,128,0.12);  color: var(--fitness-accent); }
+  .life .pillar-tag    { background: rgba(167,139,250,0.12); color: var(--life-accent); }
+
+  .pillar-name { font-size: 15px; font-weight: 700; margin-bottom: 3px; }
+  .pillar-sub  { font-size: 10px; color: var(--text-muted); font-weight: 400; margin-bottom: 14px; }
+
+  .pillar-progress { background: var(--surface2); border-radius: 4px; height: 3px; overflow: hidden; margin-bottom: 8px; }
+
+  .pillar-bar { height: 100%; border-radius: 4px; transition: width 0.8s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+  .brand .pillar-bar   { background: var(--brand-accent); }
+  .ds .pillar-bar      { background: var(--ds-accent); }
+  .bible .pillar-bar   { background: var(--bible-accent); }
+  .fitness .pillar-bar { background: var(--fitness-accent); }
+  .life .pillar-bar    { background: var(--life-accent); }
+
+  .pillar-stats { display: flex; gap: 14px; }
+  .pillar-stat  { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--text-muted); }
+
+  .pillar-stat strong {
+    font-family: 'Syne', sans-serif;
+    font-size: 15px; font-weight: 700; display: block; margin-bottom: 2px;
+  }
+
+  .brand .pillar-stat strong   { color: var(--brand-accent); }
+  .ds .pillar-stat strong      { color: var(--ds-accent); }
+  .bible .pillar-stat strong   { color: var(--bible-accent); }
+  .fitness .pillar-stat strong { color: var(--fitness-accent); }
+  .life .pillar-stat strong    { color: var(--life-accent); }
+
+  /* Stats strip */
+  .stats-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 20px;
+  }
+
+  .stat-cell { background: var(--surface); padding: 12px; text-align: center; }
+  .stat-num  { font-family: 'DM Mono', monospace; font-size: 22px; font-weight: 500; display: block; }
+  .stat-label { font-size: 9px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 2px; }
+
+  /* Main grid */
+  .main-grid { display: grid; grid-template-columns: 1fr 330px; gap: 16px; }
+  .board { display: flex; flex-direction: column; gap: 20px; }
+
+  .board-pillar-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+
+  .board-pillar-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .brand-dot   { background: var(--brand-accent); }
+  .ds-dot      { background: var(--ds-accent); }
+  .bible-dot   { background: var(--bible-accent); }
+  .fitness-dot { background: var(--fitness-accent); }
+  .life-dot    { background: var(--life-accent); }
+
+  .board-pillar-title {
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted);
+  }
+
+  .add-task-btn {
+    margin-left: auto;
+    background: none;
+    border: 1px dashed var(--border);
+    color: var(--text-muted);
+    font-family: 'Syne', sans-serif;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .add-task-btn:hover { border-color: var(--text-muted); color: var(--text); }
+
+  .tasks-list { display: flex; flex-direction: column; gap: 6px; }
+
+  .task-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    transition: opacity 0.2s;
+    animation: taskIn 0.25s ease;
+  }
+
+  @keyframes taskIn { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
+
+  .task-card.done { opacity: 0.38; }
+  .task-card.done .task-text { text-decoration: line-through; }
+  .task-card.saving { opacity: 0.6; }
+
+  .task-check {
+    width: 17px; height: 17px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: all 0.18s;
+    display: flex; align-items: center; justify-content: center;
+    margin-top: 1px;
+  }
+
+  .brand-group .task-check:hover,
+  .brand-group .task-check.checked   { border-color: var(--brand-accent);   background: var(--brand-accent); }
+  .ds-group .task-check:hover,
+  .ds-group .task-check.checked      { border-color: var(--ds-accent);       background: var(--ds-accent); }
+  .bible-group .task-check:hover,
+  .bible-group .task-check.checked   { border-color: var(--bible-accent);    background: var(--bible-accent); }
+  .fitness-group .task-check:hover,
+  .fitness-group .task-check.checked { border-color: var(--fitness-accent);  background: var(--fitness-accent); }
+  .life-group .task-check:hover,
+  .life-group .task-check.checked    { border-color: var(--life-accent);     background: var(--life-accent); }
+
+  .task-check svg { display: none; }
+  .task-check.checked svg { display: block; }
+
+  .task-body { flex: 1; min-width: 0; }
+  .task-text { font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--text); }
+  .task-meta { display: flex; align-items: center; gap: 7px; margin-top: 4px; }
+
+  .task-priority {
+    font-family: 'DM Mono', monospace;
+    font-size: 9px; text-transform: uppercase; letter-spacing: 0.1em;
+    padding: 2px 6px; border-radius: 3px;
+  }
+  .priority-high { background: rgba(248,113,113,0.12); color: #f87171; }
+  .priority-med  { background: rgba(251,191,36,0.12);  color: #fbbf24; }
+  .priority-low  { background: rgba(74,222,128,0.12);  color: #4ade80; }
+
+  .task-tag {
+    font-family: 'DM Mono', monospace;
+    font-size: 9px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em;
+  }
+
+  .task-delete {
+    background: none; border: none; color: var(--text-dim);
+    cursor: pointer; font-size: 13px; padding: 0 2px;
+    line-height: 1; transition: color 0.15s; flex-shrink: 0;
+  }
+  .task-delete:hover { color: #f87171; }
+
+  /* Loading skeleton */
+  .skeleton {
+    background: var(--surface2);
+    border-radius: 10px;
+    height: 52px;
+    animation: skeletonPulse 1.4s ease infinite;
+  }
+  @keyframes skeletonPulse { 0%,100%{opacity:0.4} 50%{opacity:0.8} }
+
+  /* Sidebar */
+  .sidebar { display: flex; flex-direction: column; gap: 14px; }
+  .widget  { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+
+  .widget-title {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.15em;
+    text-transform: uppercase; color: var(--text-muted); margin-bottom: 14px;
+  }
+
+  .quick-add-form { display: flex; flex-direction: column; gap: 9px; }
+
+  .qa-input {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; color: var(--text); font-family: 'Syne', sans-serif; font-size: 13px;
+    outline: none; transition: border-color 0.15s; width: 100%;
+  }
+  .qa-input:focus { border-color: var(--text-muted); }
+  .qa-input::placeholder { color: var(--text-dim); }
+
+  .qa-row { display: flex; gap: 7px; }
+
+  .qa-select {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; color: var(--text); font-family: 'DM Mono', monospace; font-size: 11px;
+    outline: none; cursor: pointer; flex: 1; appearance: none;
+  }
+
+  .qa-submit {
+    background: var(--text); color: var(--bg); border: none; border-radius: 8px;
+    padding: 8px 14px; font-family: 'Syne', sans-serif; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: opacity 0.15s, transform 0.1s; white-space: nowrap;
+    width: 100%;
+  }
+  .qa-submit:hover { opacity: 0.85; }
+  .qa-submit:active { transform: scale(0.97); }
+  .qa-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .timer-display { text-align: center; padding: 4px 0; }
+  .timer-time {
+    font-family: 'DM Mono', monospace; font-size: 38px; font-weight: 300;
+    letter-spacing: 0.05em; color: var(--text); display: block; margin-bottom: 6px;
+  }
+  .timer-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.15em; margin-bottom: 14px; }
+  .timer-btns  { display: flex; gap: 7px; justify-content: center; }
+
+  .timer-btn {
+    background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+    font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 600;
+    padding: 6px 13px; border-radius: 6px; cursor: pointer; transition: all 0.15s;
+  }
+  .timer-btn:hover { background: var(--border); }
+  .timer-btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .timer-btn.primary:hover { opacity: 0.85; }
+
+  .notes-area {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; color: var(--text); font-family: 'DM Mono', monospace; font-size: 12px;
+    line-height: 1.6; outline: none; resize: none; width: 100%; min-height: 110px;
+    transition: border-color 0.15s;
+  }
+  .notes-area:focus { border-color: var(--text-muted); }
+  .notes-area::placeholder { color: var(--text-dim); }
+
+  /* Modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72);
+    backdrop-filter: blur(5px); z-index: 100;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+
+  .modal {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    padding: 28px; width: 420px; max-width: 90vw;
+    transform: translateY(16px) scale(0.97); transition: transform 0.2s;
+  }
+  .modal-overlay.open .modal { transform: translateY(0) scale(1); }
+
+  .modal-title { font-size: 17px; font-weight: 700; margin-bottom: 18px; }
+  .modal-close { float: right; background: none; border: none; color: var(--text-muted); font-size: 18px; cursor: pointer; margin-top: -2px; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 18px; font-size: 12px; font-family: 'DM Mono', monospace;
+    color: var(--text-muted); z-index: 300; transition: transform 0.3s ease;
+    white-space: nowrap;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: var(--fitness-accent); color: var(--fitness-accent); }
+  .toast.err     { border-color: #f87171; color: #f87171; }
+
+  @media (max-width: 1100px) { .pillars { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 800px)  { .pillars { grid-template-columns: 1fr 1fr; } .main-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="sync-bar" id="sync-bar"></div>
+<div class="sync-status" id="sync-status">
+  <div class="sync-dot"></div>
+  <span id="sync-label">connecting</span>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="app">
+
+  <header class="header">
+    <div>
+      <div class="header-eyebrow">Your personal command center</div>
+      <h1 class="header-title">Life <span>HQ</span></h1>
+    </div>
+    <div class="header-date">
+      <span>Today</span>
+      <span id="live-date"></span>
+    </div>
+  </header>
+
+  <!-- 5 Pillars -->
+  <section class="pillars">
+    <div class="pillar brand" onclick="scrollToSection('brand')">
+      <div class="pillar-header"><span class="pillar-icon">👕</span><span class="pillar-tag">Brand</span></div>
+      <div class="pillar-name">Clothing Brand</div>
+      <div class="pillar-sub">Launch & creative ops</div>
+      <div class="pillar-progress"><div class="pillar-bar brand-bar" style="width:0%"></div></div>
+      <div class="pillar-stats">
+        <div class="pillar-stat"><strong id="brand-open">—</strong>open</div>
+        <div class="pillar-stat"><strong id="brand-done">—</strong>done</div>
+      </div>
+    </div>
+    <div class="pillar ds" onclick="scrollToSection('ds')">
+      <div class="pillar-header"><span class="pillar-icon">📊</span><span class="pillar-tag">Upskill</span></div>
+      <div class="pillar-name">Data Science</div>
+      <div class="pillar-sub">Projects & learning</div>
+      <div class="pillar-progress"><div class="pillar-bar ds-bar" style="width:0%"></div></div>
+      <div class="pillar-stats">
+        <div class="pillar-stat"><strong id="ds-open">—</strong>open</div>
+        <div class="pillar-stat"><strong id="ds-done">—</strong>done</div>
+      </div>
+    </div>
+    <div class="pillar bible" onclick="scrollToSection('bible')">
+      <div class="pillar-header"><span class="pillar-icon">✝️</span><span class="pillar-tag">Faith</span></div>
+      <div class="pillar-name">Bible Study</div>
+      <div class="pillar-sub">Scripture & devotion</div>
+      <div class="pillar-progress"><div class="pillar-bar bible-bar" style="width:0%"></div></div>
+      <div class="pillar-stats">
+        <div class="pillar-stat"><strong id="bible-open">—</strong>open</div>
+        <div class="pillar-stat"><strong id="bible-done">—</strong>done</div>
+      </div>
+    </div>
+    <div class="pillar fitness" onclick="scrollToSection('fitness')">
+      <div class="pillar-header"><span class="pillar-icon">💪</span><span class="pillar-tag">Body</span></div>
+      <div class="pillar-name">Fitness</div>
+      <div class="pillar-sub">Training & wellness</div>
+      <div class="pillar-progress"><div class="pillar-bar fitness-bar" style="width:0%"></div></div>
+      <div class="pillar-stats">
+        <div class="pillar-stat"><strong id="fitness-open">—</strong>open</div>
+        <div class="pillar-stat"><strong id="fitness-done">—</strong>done</div>
+      </div>
+    </div>
+    <div class="pillar life" onclick="scrollToSection('life')">
+      <div class="pillar-header"><span class="pillar-icon">🏠</span><span class="pillar-tag">Life</span></div>
+      <div class="pillar-name">Daily Life</div>
+      <div class="pillar-sub">Admin, family & personal</div>
+      <div class="pillar-progress"><div class="pillar-bar life-bar" style="width:0%"></div></div>
+      <div class="pillar-stats">
+        <div class="pillar-stat"><strong id="life-open">—</strong>open</div>
+        <div class="pillar-stat"><strong id="life-done">—</strong>done</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats-strip">
+    <div class="stat-cell"><span class="stat-num" id="total-tasks">—</span><div class="stat-label">Total Tasks</div></div>
+    <div class="stat-cell"><span class="stat-num" id="total-done">—</span><div class="stat-label">Completed</div></div>
+    <div class="stat-cell"><span class="stat-num" id="completion-pct">—</span><div class="stat-label">Progress</div></div>
+  </div>
+
+  <div class="main-grid">
+    <div class="board">
+
+      <div class="board-pillar brand-group" id="brand">
+        <div class="board-pillar-header">
+          <div class="board-pillar-dot brand-dot"></div>
+          <div class="board-pillar-title">👕 Clothing Brand</div>
+          <button class="add-task-btn" onclick="openModal('brand')">+ Add task</button>
+        </div>
+        <div class="tasks-list" id="brand-tasks"><div class="skeleton"></div><div class="skeleton"></div></div>
+      </div>
+
+      <div class="board-pillar ds-group" id="ds">
+        <div class="board-pillar-header">
+          <div class="board-pillar-dot ds-dot"></div>
+          <div class="board-pillar-title">📊 Data Science Upskill</div>
+          <button class="add-task-btn" onclick="openModal('ds')">+ Add task</button>
+        </div>
+        <div class="tasks-list" id="ds-tasks"><div class="skeleton"></div><div class="skeleton"></div></div>
+      </div>
+
+      <div class="board-pillar bible-group" id="bible">
+        <div class="board-pillar-header">
+          <div class="board-pillar-dot bible-dot"></div>
+          <div class="board-pillar-title">✝️ Bible Study</div>
+          <button class="add-task-btn" onclick="openModal('bible')">+ Add task</button>
+        </div>
+        <div class="tasks-list" id="bible-tasks"><div class="skeleton"></div><div class="skeleton"></div></div>
+      </div>
+
+      <div class="board-pillar fitness-group" id="fitness">
+        <div class="board-pillar-header">
+          <div class="board-pillar-dot fitness-dot"></div>
+          <div class="board-pillar-title">💪 Fitness</div>
+          <button class="add-task-btn" onclick="openModal('fitness')">+ Add task</button>
+        </div>
+        <div class="tasks-list" id="fitness-tasks"><div class="skeleton"></div><div class="skeleton"></div></div>
+      </div>
+
+      <div class="board-pillar life-group" id="life">
+        <div class="board-pillar-header">
+          <div class="board-pillar-dot life-dot"></div>
+          <div class="board-pillar-title">🏠 Daily Life</div>
+          <button class="add-task-btn" onclick="openModal('life')">+ Add task</button>
+        </div>
+        <div class="tasks-list" id="life-tasks"><div class="skeleton"></div><div class="skeleton"></div></div>
+      </div>
+
+    </div>
+
+    <aside class="sidebar">
+
+      <div class="widget">
+        <div class="widget-title">⚡ Quick Add</div>
+        <div class="quick-add-form">
+          <input class="qa-input" id="qa-text" type="text" placeholder="What needs to get done?" />
+          <div class="qa-row">
+            <select class="qa-select" id="qa-pillar">
+              <option value="brand">👕 Brand</option>
+              <option value="ds">📊 Data Science</option>
+              <option value="bible">✝️ Bible</option>
+              <option value="fitness">💪 Fitness</option>
+              <option value="life">🏠 Life</option>
+            </select>
+            <select class="qa-select" id="qa-priority">
+              <option value="high">🔴 High</option>
+              <option value="med">🟡 Med</option>
+              <option value="low">🟢 Low</option>
+            </select>
+          </div>
+          <button class="qa-submit" id="qa-btn" onclick="quickAdd()">Add Task</button>
+        </div>
+      </div>
+
+      <div class="widget">
+        <div class="widget-title">⏱ Focus Timer</div>
+        <div class="timer-display">
+          <span class="timer-time" id="timer-display">25:00</span>
+          <div class="timer-label" id="timer-label">Pomodoro · Ready</div>
+          <div class="timer-btns">
+            <button class="timer-btn primary" id="timer-start-btn" onclick="toggleTimer()">Start</button>
+            <button class="timer-btn" onclick="resetTimer()">Reset</button>
+            <button class="timer-btn" id="mode-btn" onclick="switchMode()">Break</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="widget">
+        <div class="widget-title">📝 Quick Notes</div>
+        <textarea class="notes-area" id="notes-area" placeholder="Brain dump, ideas, anything...&#10;&#10;'Commit your work to the Lord, and your plans will be established.' — Prov. 16:3"></textarea>
+      </div>
+
+    </aside>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModalOutside(event)">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Add Task</div>
+    <div class="quick-add-form">
+      <input class="qa-input" id="modal-text" type="text" placeholder="Task description..." />
+      <select class="qa-select" id="modal-tag" style="width:100%">
+        <option value="">No tag</option>
+        <option value="Design">Design</option>
+        <option value="Marketing">Marketing</option>
+        <option value="Finance">Finance</option>
+        <option value="Sourcing">Sourcing</option>
+        <option value="Product">Product</option>
+        <option value="Python">Python</option>
+        <option value="ML/AI">ML/AI</option>
+        <option value="SQL">SQL</option>
+        <option value="Project">Project</option>
+        <option value="Course">Course</option>
+        <option value="Study">Study</option>
+        <option value="Prayer">Prayer</option>
+        <option value="Devotion">Devotion</option>
+        <option value="Memorize">Memorize</option>
+        <option value="Workout">Workout</option>
+        <option value="Nutrition">Nutrition</option>
+        <option value="Recovery">Recovery</option>
+        <option value="Cardio">Cardio</option>
+        <option value="Admin">Admin</option>
+        <option value="Family">Family</option>
+        <option value="Health">Health</option>
+        <option value="Personal">Personal</option>
+        <option value="Errands">Errands</option>
+      </select>
+      <div class="qa-row">
+        <select class="qa-select" id="modal-priority" style="flex:1">
+          <option value="high">🔴 High priority</option>
+          <option value="med">🟡 Medium priority</option>
+          <option value="low">🟢 Low priority</option>
+        </select>
+        <button class="qa-submit" id="modal-btn" onclick="addModalTask()" style="width:auto">Add</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Supabase ──────────────────────────────────────────────
+const SUPABASE_URL = 'https://hlzwjwofqauivrqliabg.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_D-AOpZ-q9YxfzLogNRIzxA_XfBFxRi9';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ── State ─────────────────────────────────────────────────
+const PILLARS = ['brand','ds','bible','fitness','life'];
+let tasks = [];
+let currentModalPillar = 'brand';
+let notesTimer = null;
+
+// Timer
+let timerInterval = null, timerSeconds = 25*60, timerRunning = false, timerMode = 'work';
+
+// ── Boot ──────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  updateDate();
+  setInterval(updateDate, 60000);
+
+  document.getElementById('qa-text').addEventListener('keydown', e => { if (e.key==='Enter') quickAdd(); });
+  document.getElementById('modal-text').addEventListener('keydown', e => { if (e.key==='Enter') addModalTask(); });
+
+  // Notes — debounced save
+  document.getElementById('notes-area').addEventListener('input', () => {
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(saveNotes, 800);
+  });
+
+  await loadAll();
+  setSyncStatus('live', 'live');
+
+  // Realtime subscription — tasks
+  sb.channel('tasks-changes')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => loadTasks())
+    .subscribe();
+});
+
+// ── Load ──────────────────────────────────────────────────
+async function loadAll() {
+  await Promise.all([loadTasks(), loadNotes()]);
+}
+
+async function loadTasks() {
+  setSyncStatus('syncing', 'loading');
+  const { data, error } = await sb.from('tasks').select('*').order('created_at', { ascending: true });
+  if (error) { setSyncStatus('error', 'error'); showToast('Could not load tasks', 'err'); return; }
+
+  // Seed defaults if empty
+  if (data.length === 0) {
+    await seedDefaults();
+    return;
+  }
+
+  tasks = data;
+  renderAll();
+  setSyncStatus('live', 'live');
+}
+
+async function loadNotes() {
+  const { data } = await sb.from('notes').select('content').eq('id', 1).single();
+  if (data) document.getElementById('notes-area').value = data.content || '';
+}
+
+async function saveNotes() {
+  const content = document.getElementById('notes-area').value;
+  await sb.from('notes').upsert({ id: 1, content });
+}
+
+// ── Seed ──────────────────────────────────────────────────
+async function seedDefaults() {
+  const defaults = [
+    { pillar:'brand',   text:'Define brand name & aesthetic direction',                   priority:'high', tag:'Design'    },
+    { pillar:'brand',   text:'Research fabric suppliers & MOQ requirements',              priority:'high', tag:'Sourcing'  },
+    { pillar:'brand',   text:'Create mood board for first collection',                    priority:'med',  tag:'Design'    },
+    { pillar:'brand',   text:'Set up business entity (LLC)',                              priority:'high', tag:'Finance'   },
+    { pillar:'brand',   text:'Draft Instagram launch strategy',                           priority:'med',  tag:'Marketing' },
+    { pillar:'ds',      text:'Complete Python for Data Analysis (pandas + numpy)',        priority:'high', tag:'Python'    },
+    { pillar:'ds',      text:'Build first end-to-end ML project with process eng. data', priority:'high', tag:'ML/AI'     },
+    { pillar:'ds',      text:'Set up Kaggle profile & join a beginner competition',       priority:'med',  tag:'Project'   },
+    { pillar:'ds',      text:'Learn SQL window functions',                                priority:'med',  tag:'SQL'       },
+    { pillar:'ds',      text:'Read: Hands-On ML with Scikit-Learn — Ch. 1-3',            priority:'low',  tag:'Course'    },
+    { pillar:'bible',   text:'Complete this week\'s study chapter',                      priority:'high', tag:'Study'     },
+    { pillar:'bible',   text:'Morning devotion — 15 min before phone',                   priority:'high', tag:'Devotion'  },
+    { pillar:'bible',   text:'Memorize Proverbs 16:3 this week',                         priority:'med',  tag:'Memorize'  },
+    { pillar:'bible',   text:'Find a small group or accountability partner',              priority:'med',  tag:'Study'     },
+    { pillar:'bible',   text:'Listen to one Bible in a Year episode daily',              priority:'low',  tag:'Devotion'  },
+    { pillar:'fitness', text:'Set a 90-day fitness goal (strength / body comp)',         priority:'high', tag:'Workout'   },
+    { pillar:'fitness', text:'Plan weekly workout split (push / pull / legs)',            priority:'high', tag:'Workout'   },
+    { pillar:'fitness', text:'Track daily protein intake for one week',                  priority:'med',  tag:'Nutrition' },
+    { pillar:'fitness', text:'Add 20-min cardio 3x this week',                           priority:'med',  tag:'Cardio'    },
+    { pillar:'fitness', text:'Schedule a deload / active recovery week',                  priority:'low',  tag:'Recovery'  },
+    { pillar:'life',    text:'Monthly budget review',                                     priority:'high', tag:'Admin'     },
+    { pillar:'life',    text:'Call family this weekend',                                  priority:'med',  tag:'Family'    },
+    { pillar:'life',    text:'Schedule annual check-up & dentist',                        priority:'med',  tag:'Health'    },
+    { pillar:'life',    text:'No screens after 9pm — protect sleep',                      priority:'low',  tag:'Personal'  },
+  ];
+
+  const { data, error } = await sb.from('tasks').insert(defaults).select();
+  if (error) { showToast('Seed failed', 'err'); return; }
+  tasks = data;
+  renderAll();
+  setSyncStatus('live', 'live');
+}
+
+// ── Render ────────────────────────────────────────────────
+function renderAll() { PILLARS.forEach(renderPillar); updateStats(); }
+
+function renderPillar(pillar) {
+  const container = document.getElementById(`${pillar}-tasks`);
+  const list = tasks.filter(t => t.pillar === pillar);
+  container.innerHTML = '';
+
+  if (!list.length) {
+    container.innerHTML = `<div style="color:var(--text-dim);font-size:12px;padding:10px 13px;font-family:'DM Mono',monospace;">No tasks yet — add one above</div>`;
+    return;
+  }
+
+  [...list].sort((a,b) => a.done - b.done).forEach(task => {
+    const card = document.createElement('div');
+    card.className = `task-card ${task.done ? 'done' : ''}`;
+    card.id = `task-${task.id}`;
+    card.innerHTML = `
+      <div class="task-check ${task.done?'checked':''}" onclick="toggleTask(${task.id})">
+        <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
+          <path d="M1.5 5L4 7.5L8.5 2.5" stroke="#0d0d0f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="task-body">
+        <div class="task-text">${esc(task.text)}</div>
+        <div class="task-meta">
+          <span class="task-priority priority-${task.priority}">${task.priority==='high'?'High':task.priority==='med'?'Med':'Low'}</span>
+          ${task.tag ? `<span class="task-tag">${esc(task.tag)}</span>` : ''}
+        </div>
+      </div>
+      <button class="task-delete" onclick="deleteTask(${task.id})">✕</button>`;
+    container.appendChild(card);
+  });
+}
+
+function updateStats() {
+  PILLARS.forEach(p => {
+    const all = tasks.filter(t => t.pillar === p);
+    const done = all.filter(t => t.done).length;
+    document.getElementById(`${p}-open`).textContent = all.length - done;
+    document.getElementById(`${p}-done`).textContent = done;
+    document.querySelector(`.${p}-bar`).style.width = (all.length ? (done/all.length)*100 : 0) + '%';
+  });
+  const total = tasks.length, done = tasks.filter(t=>t.done).length;
+  document.getElementById('total-tasks').textContent = total;
+  document.getElementById('total-done').textContent = done;
+  document.getElementById('completion-pct').textContent = total ? Math.round((done/total)*100)+'%' : '0%';
+}
+
+// ── Actions ───────────────────────────────────────────────
+async function toggleTask(id) {
+  const task = tasks.find(t => t.id === id);
+  if (!task) return;
+
+  // Optimistic update
+  task.done = !task.done;
+  renderAll();
+
+  const { error } = await sb.from('tasks').update({ done: task.done }).eq('id', id);
+  if (error) {
+    task.done = !task.done; // revert
+    renderAll();
+    showToast('Could not update task', 'err');
+  }
+}
+
+async function deleteTask(id) {
+  // Optimistic remove
+  const removed = tasks.find(t => t.id === id);
+  tasks = tasks.filter(t => t.id !== id);
+  renderAll();
+
+  const { error } = await sb.from('tasks').delete().eq('id', id);
+  if (error) {
+    tasks.push(removed); // revert
+    renderAll();
+    showToast('Could not delete task', 'err');
+  }
+}
+
+async function quickAdd() {
+  const text = document.getElementById('qa-text').value.trim();
+  if (!text) return;
+
+  const btn = document.getElementById('qa-btn');
+  btn.disabled = true; btn.textContent = 'Saving...';
+
+  const newTask = {
+    pillar: document.getElementById('qa-pillar').value,
+    text,
+    priority: document.getElementById('qa-priority').value,
+    tag: '',
+    done: false
+  };
+
+  const { data, error } = await sb.from('tasks').insert(newTask).select().single();
+  btn.disabled = false; btn.textContent = 'Add Task';
+
+  if (error) { showToast('Could not add task', 'err'); return; }
+
+  tasks.push(data);
+  renderAll();
+  document.getElementById('qa-text').value = '';
+  showToast('Task added ✓', 'success');
+}
+
+function openModal(pillar) {
+  currentModalPillar = pillar;
+  const names = { brand:'👕 Clothing Brand', ds:'📊 Data Science', bible:'✝️ Bible Study', fitness:'💪 Fitness', life:'🏠 Daily Life' };
+  document.getElementById('modal-title').textContent = 'Add to ' + names[pillar];
+  document.getElementById('modal-text').value = '';
+  document.getElementById('modal-overlay').classList.add('open');
+  setTimeout(() => document.getElementById('modal-text').focus(), 180);
+}
+
+function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); }
+function closeModalOutside(e) { if (e.target===document.getElementById('modal-overlay')) closeModal(); }
+
+async function addModalTask() {
+  const text = document.getElementById('modal-text').value.trim();
+  if (!text) return;
+
+  const btn = document.getElementById('modal-btn');
+  btn.disabled = true; btn.textContent = '...';
+
+  const newTask = {
+    pillar: currentModalPillar,
+    text,
+    priority: document.getElementById('modal-priority').value,
+    tag: document.getElementById('modal-tag').value,
+    done: false
+  };
+
+  const { data, error } = await sb.from('tasks').insert(newTask).select().single();
+  btn.disabled = false; btn.textContent = 'Add';
+
+  if (error) { showToast('Could not add task', 'err'); return; }
+
+  tasks.push(data);
+  renderAll();
+  closeModal();
+  showToast('Task added ✓', 'success');
+}
+
+// ── Helpers ───────────────────────────────────────────────
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function scrollToSection(id) { document.getElementById(id).scrollIntoView({ behavior:'smooth', block:'start' }); }
+
+function updateDate() {
+  document.getElementById('live-date').textContent =
+    new Date().toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric', year:'numeric' });
+}
+
+function setSyncStatus(state, label) {
+  const el = document.getElementById('sync-status');
+  const bar = document.getElementById('sync-bar');
+  el.className = 'sync-status ' + state;
+  bar.className = 'sync-bar ' + (state === 'live' ? '' : state);
+  document.getElementById('sync-label').textContent = label;
+}
+
+let toastTimer;
+function showToast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = 'toast'; }, 2500);
+}
+
+// ── Timer ─────────────────────────────────────────────────
+function fmt(s) { return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; }
+
+function toggleTimer() {
+  if (timerRunning) {
+    clearInterval(timerInterval); timerRunning=false;
+    document.getElementById('timer-start-btn').textContent='Resume';
+    document.getElementById('timer-label').textContent=(timerMode==='work'?'Pomodoro':'Break')+' · Paused';
+  } else {
+    timerRunning=true; document.getElementById('timer-start-btn').textContent='Pause';
+    document.getElementById('timer-label').textContent=timerMode==='work'?'Pomodoro · Focus!':'Break · Rest up';
+    timerInterval=setInterval(()=>{
+      timerSeconds--;
+      document.getElementById('timer-display').textContent=fmt(timerSeconds);
+      if(timerSeconds<=0){
+        clearInterval(timerInterval); timerRunning=false;
+        document.getElementById('timer-label').textContent=timerMode==='work'?'✅ Session done!':'✅ Break done!';
+        document.getElementById('timer-start-btn').textContent='Start';
+        showToast(timerMode==='work'?'Session complete! Take a break 🎉':'Break over. Back to work 💪','success');
+      }
+    },1000);
+  }
+}
+
+function resetTimer() {
+  clearInterval(timerInterval); timerRunning=false;
+  timerSeconds=timerMode==='work'?25*60:5*60;
+  document.getElementById('timer-display').textContent=fmt(timerSeconds);
+  document.getElementById('timer-label').textContent=(timerMode==='work'?'Pomodoro':'Break')+' · Ready';
+  document.getElementById('timer-start-btn').textContent='Start';
+}
+
+function switchMode() {
+  clearInterval(timerInterval); timerRunning=false;
+  timerMode=timerMode==='work'?'break':'work';
+  timerSeconds=timerMode==='work'?25*60:5*60;
+  document.getElementById('timer-display').textContent=fmt(timerSeconds);
+  document.getElementById('timer-label').textContent=(timerMode==='work'?'Pomodoro':'5min Break')+' · Ready';
+  document.getElementById('timer-start-btn').textContent='Start';
+  document.getElementById('mode-btn').textContent=timerMode==='work'?'Break':'Work';
+}
+</script>
+</body>
+</html>
